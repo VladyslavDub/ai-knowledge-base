@@ -5,8 +5,8 @@ import math
 import pytest
 import requests
 
-from ai.providers import ProviderError, RateLimitError
-from ai.providers.gemini import API_BASE, GeminiClient, GeminiEmbeddingProvider
+from ai.providers import ChatMessage, ProviderError, RateLimitError
+from ai.providers.gemini import API_BASE, GeminiClient, GeminiEmbeddingProvider, GeminiLLMProvider
 
 KEY = "test-secret-key"
 
@@ -141,6 +141,67 @@ def test_wrong_vector_size_is_rejected(http):
 
     with pytest.raises(ProviderError, match="expected 4"):
         make_provider(dims=4).embed_query("hi")
+
+
+def make_llm():
+    client = GeminiClient(KEY, timeout=5, max_retries=0, sleep=lambda seconds: None)
+    return GeminiLLMProvider(api_key=KEY, model="gemini-2.5-flash", client=client)
+
+
+def test_chat_request_shape_and_answer_text(http, settings):
+    settings.LLM_TEMPERATURE = 0.2
+    settings.LLM_MAX_OUTPUT_TOKENS = 512
+    http["responses"].append(
+        FakeResponse(
+            payload={
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {"text": "internal reasoning", "thought": True},
+                                {"text": "Returns within 30 days "},
+                                {"text": "[1]."},
+                            ]
+                        },
+                        "finishReason": "STOP",
+                    }
+                ]
+            }
+        )
+    )
+
+    response = make_llm().generate(
+        "RULES",
+        [
+            ChatMessage(role="user", content="first question"),
+            ChatMessage(role="assistant", content="first answer"),
+            ChatMessage(role="user", content="second question"),
+        ],
+    )
+
+    call = http["calls"][0]
+    assert call["url"] == f"{API_BASE}/models/gemini-2.5-flash:generateContent"
+    assert call["headers"]["x-goog-api-key"] == KEY
+    body = call["json"]
+    assert body["systemInstruction"] == {"parts": [{"text": "RULES"}]}
+    assert [c["role"] for c in body["contents"]] == ["user", "model", "user"]
+    assert body["generationConfig"] == {"temperature": 0.2, "maxOutputTokens": 512}
+    assert response.text == "Returns within 30 days [1]."
+    assert response.model == "gemini-2.5-flash"
+
+
+def test_blocked_prompt_raises_provider_error(http):
+    http["responses"].append(FakeResponse(payload={"promptFeedback": {"blockReason": "SAFETY"}}))
+
+    with pytest.raises(ProviderError, match="blocked"):
+        make_llm().generate("RULES", [ChatMessage(role="user", content="hi")])
+
+
+def test_empty_answer_raises_provider_error(http):
+    http["responses"].append(FakeResponse(payload={"candidates": [{"content": {"parts": []}, "finishReason": "MAX_TOKENS"}]}))
+
+    with pytest.raises(ProviderError, match="MAX_TOKENS"):
+        make_llm().generate("RULES", [ChatMessage(role="user", content="hi")])
 
 
 def test_missing_embeddings_are_rejected(http):

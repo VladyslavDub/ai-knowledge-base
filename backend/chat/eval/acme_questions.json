@@ -1,0 +1,13 @@
+[
+  {"question": "How long do I have to send an item back?", "sources": [["Acme-Handbook.pdf", 1], ["Returns-policy.txt", 1]]},
+  {"question": "When will I get my money back after a return?", "sources": [["Acme-Handbook.pdf", 1], ["Returns-policy.txt", 1]]},
+  {"question": "Is delivery free?", "sources": [["Acme-Handbook.pdf", 2]]},
+  {"question": "How much does express shipping cost?", "sources": [["Acme-Handbook.pdf", 2]]},
+  {"question": "How long is the warranty on electronics?", "sources": [["Acme-Handbook.pdf", 3]]},
+  {"question": "My phone fell into water, will the warranty cover it?", "sources": [["Acme-Handbook.pdf", 3]]},
+  {"question": "Скільки днів є, щоб повернути товар?", "sources": [["Acme-Handbook.pdf", 1], ["Returns-policy.txt", 1]]},
+  {"question": "What is the capital of France?", "not_found": true},
+  {"question": "Do you sell gift cards?", "not_found": true},
+  {"question": "What are your store opening hours?", "not_found": true},
+  {"question": "Who is the CEO of Acme?", "not_found": true}
+]

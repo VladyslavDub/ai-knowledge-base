@@ -46,6 +46,7 @@ INSTALLED_APPS = [
     "users",
     "workspaces",
     "documents",
+    "chat",
 ]
 
 MIDDLEWARE = [
@@ -136,6 +137,7 @@ REST_FRAMEWORK = {
         "auth": "10/minute",
         "upload": "30/minute",
         "search": "60/minute",
+        "chat": "20/minute",
     },
 }
 
@@ -182,13 +184,26 @@ SEARCH_TOP_K = int(os.environ.get("SEARCH_TOP_K", "5"))
 SEARCH_MAX_TOP_K = 20
 
 
+# ---------- Chat ----------
+# Below SEARCH_MIN_SCORE (cosine similarity) a chunk is not trusted as evidence; with no chunk
+# above it the assistant answers "not found" without calling the LLM. Tune with `manage.py evaluate`.
+
+# 0.65 was tuned on gemini-embedding-001 (768): relevant chunks scored 0.69-0.78, off-topic ones 0.53-0.60.
+SEARCH_MIN_SCORE = float(os.environ.get("SEARCH_MIN_SCORE", "0.65"))
+CHAT_CONTEXT_CHUNKS = int(os.environ.get("CHAT_CONTEXT_CHUNKS", "5"))
+CHAT_HISTORY_MESSAGES = int(os.environ.get("CHAT_HISTORY_MESSAGES", "6"))
+CHAT_MAX_QUESTION_CHARS = 2000
+
+
 # ---------- AI providers ----------
 # The provider is picked by name; switching needs only env changes, no code changes.
 # Changing EMBEDDING_PROVIDER / EMBEDDING_MODEL / EMBEDDING_DIMENSIONS requires re-indexing all documents.
 # API keys live only here (backend env): never in the frontend, git or logs.
 
 LLM_PROVIDER = os.environ.get("LLM_PROVIDER", "gemini").strip().lower()
-LLM_MODEL = os.environ.get("LLM_MODEL", "gemini-2.5-flash")
+LLM_MODEL = os.environ.get("LLM_MODEL", "gemini-3.5-flash")
+LLM_TEMPERATURE = float(os.environ.get("LLM_TEMPERATURE", "0.2"))
+LLM_MAX_OUTPUT_TOKENS = int(os.environ.get("LLM_MAX_OUTPUT_TOKENS", "2048"))
 
 EMBEDDING_PROVIDER = os.environ.get("EMBEDDING_PROVIDER", "gemini").strip().lower()
 EMBEDDING_MODEL = os.environ.get("EMBEDDING_MODEL", "gemini-embedding-001")

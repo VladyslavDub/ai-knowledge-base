@@ -4,7 +4,7 @@ import re
 import pytest
 from rest_framework.test import APIClient
 
-from ai.providers.base import EmbeddingProvider, normalize
+from ai.providers.base import EmbeddingProvider, LLMProvider, LLMResponse, normalize
 from users.models import User
 from workspaces.models import Membership, Workspace
 
@@ -53,6 +53,29 @@ def fake_embedder(monkeypatch):
     embedder = FakeEmbeddingProvider()
     monkeypatch.setattr("documents.vectors.get_embedding_provider", lambda: embedder)
     return embedder
+
+
+class FakeLLM(LLMProvider):
+    """Records prompts; replies with `reply` (a string or a callable taking the messages)."""
+
+    name = "fake"
+
+    def __init__(self):
+        super().__init__(api_key="unused", model="fake-llm")
+        self.reply = "Items can be returned within 30 days [1]."
+        self.calls = []
+
+    def generate(self, system_prompt, messages):
+        self.calls.append({"system": system_prompt, "messages": list(messages)})
+        text = self.reply(messages) if callable(self.reply) else self.reply
+        return LLMResponse(text=text, model=self.model)
+
+
+@pytest.fixture(autouse=True)
+def fake_llm(monkeypatch):
+    llm = FakeLLM()
+    monkeypatch.setattr("chat.services.get_llm_provider", lambda: llm)
+    return llm
 
 
 @pytest.fixture(autouse=True)

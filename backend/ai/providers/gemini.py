@@ -77,8 +77,34 @@ def _error_message(response):
 class GeminiLLMProvider(LLMProvider):
     name = "gemini"
 
+    def __init__(self, api_key: str, model: str, client=None):
+        super().__init__(api_key, model)
+        self.client = client or GeminiClient(api_key)
+
     def generate(self, system_prompt: str, messages: list[ChatMessage]) -> LLMResponse:
-        raise NotImplementedError("Gemini chat is implemented in stage 4")
+        body = {
+            "systemInstruction": {"parts": [{"text": system_prompt}]},
+            "contents": [
+                {"role": "model" if m.role == "assistant" else "user", "parts": [{"text": m.content}]}
+                for m in messages
+            ],
+            "generationConfig": {
+                "temperature": settings.LLM_TEMPERATURE,
+                "maxOutputTokens": settings.LLM_MAX_OUTPUT_TOKENS,
+            },
+        }
+        data = self.client.post(f"models/{self.model}:generateContent", body)
+
+        block_reason = (data.get("promptFeedback") or {}).get("blockReason")
+        if block_reason:
+            raise ProviderError(f"Gemini blocked the request ({block_reason}).")
+        candidates = data.get("candidates") or []
+        parts = ((candidates[0].get("content") or {}).get("parts") or []) if candidates else []
+        text = "".join(part.get("text", "") for part in parts if not part.get("thought")).strip()
+        if not text:
+            reason = candidates[0].get("finishReason", "unknown") if candidates else "no candidates"
+            raise ProviderError(f"Gemini returned an empty answer ({reason}).")
+        return LLMResponse(text=text, model=self.model)
 
 
 class GeminiEmbeddingProvider(EmbeddingProvider):

@@ -35,7 +35,10 @@ citations to the document and page. If the documents don't contain the answer, i
 | 📄 | PDF / TXT upload with content-based validation, page-by-page text extraction | ✅ |
 | ⚙️ | Background processing with live status: `pending → processing → ready / failed` | ✅ |
 | 🧩 | Page-aware chunking, Gemini embeddings, semantic search in pgvector (HNSW) | ✅ |
-| 💬 | Chat with history, answers with source citations, honest "not found" | 🛠 stage 4 |
+| 💬 | Private chats with history; answers cite the exact document and page | ✅ |
+| 🙅 | Honest "not enough information" instead of made-up answers | ✅ |
+| 👍 | Answer feedback (helpful / not helpful + comment) | ✅ |
+| 🧪 | Quality evaluation on a set of known questions (`manage.py evaluate`) | ✅ |
 | 🖥 | React + TypeScript interface | 🛠 stage 5 |
 
 ## 🏗 Architecture
@@ -78,6 +81,35 @@ Every chunk stores which embedding setup produced it (`provider:model:dimensions
 from different models are never mixed. After switching provider, run
 `docker compose run --rm web python manage.py reindex`.
 
+### How a question is answered
+
+```mermaid
+flowchart TD
+    Q[Question] --> S[Vector search in the user's workspace<br/>+ previous question for follow-ups]
+    S --> T{Best match ≥ SEARCH_MIN_SCORE?}
+    T -- no --> NF["Not enough information<br/>(no LLM call)"]
+    T -- yes --> P["Prompt: rules + numbered sources<br/>as untrusted data"]
+    P --> L[LLM]
+    L --> V{Valid citations?<br/>NOT_FOUND?}
+    V -- "no citation / NOT_FOUND" --> NF
+    V -- yes --> A[Answer with citations<br/>document · page · fragment]
+```
+
+**Two layers keep answers honest.** First, a similarity threshold: if no fragment is close
+enough to the question, the app says it doesn't know without asking the model. Second, the
+model must cite a numbered source for every fact and reply `NOT_FOUND` when the sources don't
+cover the question. Citation numbers that don't match a real source are removed, and an
+answer with no valid citation is never shown as fact.
+
+**Prompt injection:** document text is escaped and wrapped in `<source>` tags as data, and the
+system rules tell the model to ignore instructions inside sources. A file can't close the tag,
+fake a new source or change the rules.
+
+**Measured quality** (`manage.py evaluate`, real Gemini, demo documents): **11/11**. All 7
+answerable questions (including one in Ukrainian) cited the right page, and all 4 off-topic
+questions were declined. "Who is the CEO of Acme?" matched the handbook by the word "Acme"
+(similarity 0.69), so the threshold let it through, and the model's `NOT_FOUND` check caught it.
+
 ## 🧰 Tech stack
 
 | Layer | Technology | Why |
@@ -87,7 +119,7 @@ from different models are never mixed. After switching provider, run
 | Background jobs | Celery + Redis | Large files never block the upload request |
 | Text extraction | pypdf | Pure Python, keeps page numbers for citations |
 | Vector search | pgvector HNSW (cosine) + iterative scan | Fast nearest-neighbour search that still respects the workspace filter |
-| AI | Provider adapters (Gemini by default) | No vendor lock-in; free tier for the demo |
+| AI | Provider adapters: `gemini-3.5-flash` + `gemini-embedding-001` by default | No vendor lock-in; free tier for the demo |
 | Auth | DRF Token + session (browsable API) | Simple and safe for a SPA |
 | Infra | Docker Compose, Gunicorn, WhiteNoise | One command to run locally |
 
@@ -117,6 +149,10 @@ The API is at **http://localhost:8000/api/**. Create an admin with
 | `GET · PATCH · DELETE` | `/api/workspaces/{id}/documents/{doc}/` | Status and details · rename · delete (uploader or owner) |
 | `POST` | `/api/workspaces/{id}/documents/{doc}/reprocess/` | Run processing again (e.g. after a failure) |
 | `POST` | `/api/workspaces/{id}/search/` | Semantic search: `{"query": "...", "top_k": 5}` → chunks with document, page and score |
+| `GET · POST` | `/api/workspaces/{id}/conversations/` | Your conversations · start a new one |
+| `GET · PATCH · DELETE` | `/api/workspaces/{id}/conversations/{c}/` | History with citations and feedback · rename · delete |
+| `POST` | `/api/workspaces/{id}/conversations/{c}/messages/` | Ask: `{"question": "..."}` → `{question, answer}` with citations |
+| `POST` | `/api/workspaces/{id}/conversations/{c}/messages/{m}/feedback/` | Rate an answer: `{"rating": "up" \| "down", "comment": "..."}` |
 
 Send the token as `Authorization: Token <key>`. Workspaces you are not a member of, and their documents, return `404`.
 
@@ -130,7 +166,7 @@ marked `failed` with a clear reason.
 docker compose run --rm web pytest -q
 ```
 
-**82 tests**, run against real PostgreSQL + pgvector, with no calls to paid or external APIs:
+**108 tests**, run against real PostgreSQL + pgvector, with no calls to paid or external APIs:
 
 - **Auth:** registration, login, token logout, password rules
 - **Isolation:** a user can't see, edit or delete another workspace or its documents, even by guessing ids
@@ -140,7 +176,15 @@ docker compose run --rm web pytest -q
 - **Chunking:** size limits, overlap, no chunk crosses a page, nothing is lost
 - **Gemini adapter** (mocked HTTP): request format, batching, retries on 429/5xx, keys never in errors
 - **Search:** most relevant chunk first with its page; never returns another workspace's chunks; skips unfinished documents and other embedding models
-- **AI layer:** provider selection from settings, no API keys in reprs
+- **Chat:** answers cite the right page; weak context and `NOT_FOUND` give an honest decline without inventing sources; follow-ups use the previous question; chats are private even inside a shared workspace
+- **Prompt injection:** instructions inside a document can't close the source tag or reach the system rules
+- **AI layer:** provider selection from settings, Gemini chat and embeddings adapters, no API keys in reprs or errors
+
+Check answer quality on real documents (uses the AI quota; `--search-only` checks retrieval for free):
+
+```bash
+docker compose exec web python manage.py evaluate --workspace <id> --delay 4
+```
 
 ## 🔒 Security
 
@@ -155,7 +199,7 @@ docker compose run --rm web pytest -q
 - [x] **Stage 1:** foundation: Docker, PostgreSQL + pgvector, auth, workspaces, AI provider interfaces
 - [x] **Stage 2:** document upload (PDF/TXT), file validation, text extraction, background jobs
 - [x] **Stage 3:** chunking with page metadata, embeddings, vector search
-- [ ] **Stage 4:** chat with history, cited answers, "not enough information" fallback, feedback
+- [x] **Stage 4:** chat with history, cited answers, "not enough information" fallback, feedback
 - [ ] **Stage 5:** React + TypeScript frontend
 - [ ] **Stage 6:** demo data, more tests, deployment, screenshots
 

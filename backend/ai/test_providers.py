@@ -73,9 +73,9 @@ def test_api_key_is_not_in_repr(settings):
     assert "secret-test-key" not in repr(get_llm_provider())
 
 
-def test_chat_stub_makes_no_api_calls_yet(settings):
-    settings.GEMINI_API_KEY = "test-key"
-    settings.LLM_PROVIDER = "gemini"
+def test_unimplemented_adapters_make_no_api_calls(settings):
+    settings.OPENAI_API_KEY = "test-key"
+    settings.LLM_PROVIDER = "openai"
 
     with pytest.raises(NotImplementedError):
         get_llm_provider().generate("rules", [ChatMessage(role="user", content="hi")])
