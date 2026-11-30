@@ -8,6 +8,7 @@
 ![Django](https://img.shields.io/badge/Django-6.1-092E20?logo=django&logoColor=white)
 ![DRF](https://img.shields.io/badge/DRF-3.18-A30000?logo=django&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17%20%2B%20pgvector-4169E1?logo=postgresql&logoColor=white)
+![Celery](https://img.shields.io/badge/Celery-5.7%20%2B%20Redis-37814A?logo=celery&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-compose-2496ED?logo=docker&logoColor=white)
 ![Status](https://img.shields.io/badge/status-in%20development-F59E0B)
 
@@ -31,7 +32,8 @@ citations to the document and page. If the documents don't contain the answer, i
 | 🔐 | Registration, token login, current user | ✅ |
 | 🏢 | Workspaces with owner and members; strict data isolation | ✅ |
 | 🔌 | Provider-agnostic AI layer (Gemini / OpenAI / Claude), chosen by env | ✅ interfaces |
-| 📄 | PDF / TXT upload, text extraction, background processing | 🛠 stage 2 |
+| 📄 | PDF / TXT upload with content-based validation, page-by-page text extraction | ✅ |
+| ⚙️ | Background processing with live status: `pending → processing → ready / failed` | ✅ |
 | 🧩 | Chunking, embeddings, vector search in pgvector | 🛠 stage 3 |
 | 💬 | Chat with history, answers with source citations, honest "not found" | 🛠 stage 4 |
 | 🖥 | React + TypeScript interface | 🛠 stage 5 |
@@ -42,8 +44,11 @@ citations to the document and page. If the documents don't contain the answer, i
 flowchart LR
     U[User] -->|React app| API[Django REST API]
     API --> AUTH[Auth & workspaces]
-    API --> ING[Ingestion<br/>extract → chunk → embed]
     API --> RAG[Retrieval + answer]
+    API -->|upload| FS[(File storage)]
+    API -->|queue job| R[(Redis)]
+    R --> ING[Celery worker<br/>extract → chunk → embed]
+    FS --> ING
     ING --> EMB[[EmbeddingProvider]]
     RAG --> EMB
     RAG --> LLM[[LLMProvider]]
@@ -64,6 +69,8 @@ Changing the embedding provider, model or dimensions requires re-indexing docume
 |---|---|---|
 | Backend | Django 6 + Django REST Framework | Mature auth, admin and ORM; clean REST API |
 | Database | PostgreSQL 17 + pgvector | Relational data and vector search in one database |
+| Background jobs | Celery + Redis | Large files never block the upload request |
+| Text extraction | pypdf | Pure Python, keeps page numbers for citations |
 | AI | Provider adapters (Gemini by default) | No vendor lock-in; free tier for the demo |
 | Auth | DRF Token + session (browsable API) | Simple and safe for a SPA |
 | Infra | Docker Compose, Gunicorn, WhiteNoise | One command to run locally |
@@ -74,13 +81,13 @@ Changing the embedding provider, model or dimensions requires re-indexing docume
 
 ```bash
 cp .env.example .env            # optional for now; add GEMINI_API_KEY later (stage 3+)
-docker compose up --build       # migrations (incl. pgvector) run automatically
+docker compose up --build       # db, redis, web, worker; migrations (incl. pgvector) run automatically
 ```
 
 The API is at **http://localhost:8000/api/**. Create an admin with
 `docker compose run --rm web python manage.py createsuperuser`.
 
-### API (stage 1)
+### API
 
 | Method | Endpoint | Description |
 |---|---|---|
@@ -90,8 +97,15 @@ The API is at **http://localhost:8000/api/**. Create an admin with
 | `GET` | `/api/auth/me/` | Current user |
 | `GET · POST` | `/api/workspaces/` | Your workspaces · create one (you become owner) |
 | `GET · PATCH · DELETE` | `/api/workspaces/{id}/` | Members read; only the owner changes or deletes |
+| `GET · POST` | `/api/workspaces/{id}/documents/` | List documents · upload a PDF/TXT (`multipart`, field `file`) |
+| `GET · PATCH · DELETE` | `/api/workspaces/{id}/documents/{doc}/` | Status and details · rename · delete (uploader or owner) |
+| `POST` | `/api/workspaces/{id}/documents/{doc}/reprocess/` | Run processing again (e.g. after a failure) |
 
-Send the token as `Authorization: Token <key>`. Workspaces you are not a member of return `404`.
+Send the token as `Authorization: Token <key>`. Workspaces you are not a member of, and their documents, return `404`.
+
+**Upload rules:** PDF or UTF-8 TXT only, up to `MAX_UPLOAD_MB` (10 MB) and `MAX_PDF_PAGES` (500).
+The file's content is checked, not just its extension. Scanned PDFs without a text layer are
+marked `failed` with a clear reason.
 
 ## 🧪 Tests
 
@@ -99,20 +113,27 @@ Send the token as `Authorization: Token <key>`. Workspaces you are not a member 
 docker compose run --rm web pytest -q
 ```
 
-Covered so far: registration and login, token logout, workspace isolation
-(a user can't see, edit or delete another user's workspace), owner vs member rights,
-AI provider selection from settings, and the pgvector extension.
+**52 tests**, run against real PostgreSQL + pgvector:
+
+- **Auth:** registration, login, token logout, password rules
+- **Isolation:** a user can't see, edit or delete another workspace or its documents, even by guessing ids
+- **Roles:** owner vs member rights for workspaces and documents
+- **Uploads:** fake PDFs, wrong types, non-UTF-8 text, empty and oversized files are rejected
+- **Processing:** real PDFs are split into pages; damaged, image-only and oversized PDFs fail with a reason
+- **AI layer:** provider selection from settings, no API keys in reprs
 
 ## 🔒 Security
 
 - API keys live only in the backend `.env`: never in git, logs or the frontend.
 - Every workspace query is filtered by membership on the server.
+- Uploads are validated by content; files are stored under random names and are never served as public URLs.
 - Uploaded document text will be treated as untrusted content and can't change the AI's rules.
+- Document text never goes into logs; processing errors show a safe, user-facing message.
 
 ## 🗺 Roadmap
 
 - [x] **Stage 1:** foundation: Docker, PostgreSQL + pgvector, auth, workspaces, AI provider interfaces
-- [ ] **Stage 2:** document upload (PDF/TXT), file validation, text extraction, background jobs
+- [x] **Stage 2:** document upload (PDF/TXT), file validation, text extraction, background jobs
 - [ ] **Stage 3:** chunking with page metadata, embeddings, vector search
 - [ ] **Stage 4:** chat with history, cited answers, "not enough information" fallback, feedback
 - [ ] **Stage 5:** React + TypeScript frontend

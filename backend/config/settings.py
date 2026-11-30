@@ -44,6 +44,7 @@ INSTALLED_APPS = [
     "core",
     "users",
     "workspaces",
+    "documents",
 ]
 
 MIDDLEWARE = [
@@ -132,6 +133,7 @@ REST_FRAMEWORK = {
         "anon": "60/minute",
         "user": "300/minute",
         "auth": "10/minute",
+        "upload": "30/minute",
     },
 }
 
@@ -144,6 +146,29 @@ if not DEBUG:
     SESSION_COOKIE_SECURE = SECURE_SSL_REDIRECT
     CSRF_COOKIE_SECURE = SECURE_SSL_REDIRECT
     SECURE_CONTENT_TYPE_NOSNIFF = True
+
+
+# ---------- Background jobs (Celery) ----------
+# With REDIS_URL set, tasks go to Redis and the worker runs them.
+# Without it (local dev, tests) tasks run eagerly in-process.
+
+REDIS_URL = os.environ.get("REDIS_URL", "")
+CELERY_BROKER_URL = REDIS_URL or "memory://"
+CELERY_RESULT_BACKEND = None
+CELERY_TASK_ALWAYS_EAGER = env_bool("CELERY_TASK_ALWAYS_EAGER", default=not REDIS_URL)
+CELERY_TASK_ACKS_LATE = True
+CELERY_WORKER_PREFETCH_MULTIPLIER = 1
+CELERY_TASK_TIME_LIMIT = 600
+CELERY_TIMEZONE = TIME_ZONE
+CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
+
+
+# ---------- Document uploads ----------
+# Files are stored privately under MEDIA_ROOT and are never served as public URLs.
+
+MAX_UPLOAD_MB = int(os.environ.get("MAX_UPLOAD_MB", "10"))
+MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024
+MAX_PDF_PAGES = int(os.environ.get("MAX_PDF_PAGES", "500"))
 
 
 # ---------- AI providers ----------

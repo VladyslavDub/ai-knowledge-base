@@ -9,6 +9,7 @@ urlpatterns = [
     path("admin/", admin.site.urls),
     path("api/auth/", include("users.urls")),
     path("api/", include("workspaces.urls")),
+    path("api/", include("documents.urls")),
     # Session login for the DRF browsable API (development convenience).
     path("api-auth/", include("rest_framework.urls")),
 ]

@@ -16,7 +16,8 @@ COPY backend/ ./
 # Static files are collected at build time; these values are used only for this step.
 RUN SECRET_KEY=build-only-key DEBUG=False python manage.py collectstatic --noinput
 
-RUN useradd --create-home --uid 1000 app && chown -R app /app
+# /app/media is created here so the named volume mounted over it is writable by the app user.
+RUN useradd --create-home --uid 1000 app && mkdir -p /app/media && chown -R app /app
 USER app
 
 EXPOSE 8000
