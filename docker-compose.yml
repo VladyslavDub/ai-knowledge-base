@@ -1,0 +1,44 @@
+# Local run: PostgreSQL with pgvector + Django API.
+#   docker compose up --build                -> http://localhost:8000/api/
+#   docker compose run --rm web pytest -q
+# API keys are read from ./.env (copy .env.example); the file is optional and never committed.
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: kb
+      POSTGRES_USER: kb
+      POSTGRES_PASSWORD: kb
+    ports:
+      # Published for running Django outside Docker; 5433 avoids clashing with a local PostgreSQL.
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kb -d kb"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  web:
+    build: .
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    # Values below override .env: they describe the Docker network, not secrets.
+    environment:
+      DATABASE_URL: postgres://kb:kb@db:5432/kb
+      SECRET_KEY: ${SECRET_KEY:-local-docker-only-secret-key}
+      DEBUG: "False"
+      ALLOWED_HOSTS: localhost,127.0.0.1
+      CSRF_TRUSTED_ORIGINS: http://localhost:8000,http://127.0.0.1:8000
+      SECURE_SSL_REDIRECT: "False"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:

@@ -1,0 +1,14 @@
+from django.contrib import admin
+from django.urls import include, path
+
+admin.site.site_header = "AI Knowledge Base"
+admin.site.site_title = "AI Knowledge Base admin"
+admin.site.index_title = "Administration"
+
+urlpatterns = [
+    path("admin/", admin.site.urls),
+    path("api/auth/", include("users.urls")),
+    path("api/", include("workspaces.urls")),
+    # Session login for the DRF browsable API (development convenience).
+    path("api-auth/", include("rest_framework.urls")),
+]
