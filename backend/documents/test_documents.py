@@ -151,12 +151,12 @@ def test_reprocess_runs_processing_again(
     def explode(document):
         raise RuntimeError("temporary outage")
 
-    monkeypatch.setattr("documents.tasks.extract_pages", explode)
     workspace = make_workspace(alice)
-    document = Document.objects.get(pk=upload(alice, workspace, txt_file()).data["id"])
+    with monkeypatch.context() as patched:
+        patched.setattr("documents.tasks.extract_pages", explode)
+        document = Document.objects.get(pk=upload(alice, workspace, txt_file()).data["id"])
     assert document.status == Document.Status.FAILED
 
-    monkeypatch.undo()
     with django_capture_on_commit_callbacks(execute=True):
         response = client_for(alice).post(url(workspace, document, "reprocess/"))
 

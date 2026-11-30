@@ -8,6 +8,7 @@ class DocumentSerializer(serializers.ModelSerializer):
     uploaded_by = serializers.EmailField(source="uploaded_by.email", read_only=True, default=None)
     file = serializers.FileField(write_only=True)
     title = serializers.CharField(max_length=255, required=False, allow_blank=True)
+    chunk_count = serializers.SerializerMethodField()
 
     class Meta:
         model = Document
@@ -20,6 +21,7 @@ class DocumentSerializer(serializers.ModelSerializer):
             "status",
             "error",
             "page_count",
+            "chunk_count",
             "uploaded_by",
             "created_at",
             "processed_at",
@@ -34,6 +36,10 @@ class DocumentSerializer(serializers.ModelSerializer):
             "created_at",
             "processed_at",
         )
+
+    def get_chunk_count(self, obj):
+        annotated = getattr(obj, "chunk_count", None)
+        return annotated if annotated is not None else obj.chunks.count()
 
     def validate_file(self, upload):
         self._file_type = validate_upload(upload)

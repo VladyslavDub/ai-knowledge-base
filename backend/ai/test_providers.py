@@ -73,11 +73,18 @@ def test_api_key_is_not_in_repr(settings):
     assert "secret-test-key" not in repr(get_llm_provider())
 
 
-def test_stubs_make_no_api_calls_yet(settings):
+def test_chat_stub_makes_no_api_calls_yet(settings):
     settings.GEMINI_API_KEY = "test-key"
-    settings.LLM_PROVIDER = settings.EMBEDDING_PROVIDER = "gemini"
+    settings.LLM_PROVIDER = "gemini"
 
     with pytest.raises(NotImplementedError):
         get_llm_provider().generate("rules", [ChatMessage(role="user", content="hi")])
-    with pytest.raises(NotImplementedError):
-        get_embedding_provider().embed_query("hi")
+
+
+def test_embedding_identity_includes_provider_model_and_size(settings):
+    settings.GEMINI_API_KEY = "test-key"
+    settings.EMBEDDING_PROVIDER = "gemini"
+    settings.EMBEDDING_MODEL = "gemini-embedding-001"
+    settings.EMBEDDING_DIMENSIONS = 768
+
+    assert get_embedding_provider().identity == "gemini:gemini-embedding-001:768"

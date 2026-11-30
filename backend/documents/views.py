@@ -1,6 +1,7 @@
 from functools import cached_property
 
 from django.db import transaction
+from django.db.models import Count
 from django.shortcuts import get_object_or_404
 from rest_framework import mixins, permissions, status, viewsets
 from rest_framework.decorators import action
@@ -37,7 +38,12 @@ class DocumentViewSet(
         return get_object_or_404(Workspace.objects.for_user(self.request.user), pk=self.kwargs["workspace_pk"])
 
     def get_queryset(self):
-        return Document.objects.filter(workspace=self.workspace).select_related("uploaded_by", "workspace")
+        return (
+            Document.objects.filter(workspace=self.workspace)
+            .select_related("uploaded_by", "workspace")
+            .annotate(chunk_count=Count("chunks"))
+            .order_by("-created_at", "-id")
+        )
 
     def get_serializer_class(self):
         if self.action == "partial_update":

@@ -1,6 +1,21 @@
+import math
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Literal
+
+
+class ProviderError(Exception):
+    """The AI provider failed. The message is safe to show users: it never contains keys."""
+
+
+class RateLimitError(ProviderError):
+    """The provider's quota or rate limit was hit even after retries."""
+
+
+def normalize(vector):
+    """Scale to unit length so cosine similarity is comparable across providers and models."""
+    norm = math.sqrt(sum(value * value for value in vector))
+    return [value / norm for value in vector] if norm else list(vector)
 
 
 @dataclass(frozen=True)
@@ -46,6 +61,11 @@ class EmbeddingProvider(ABC):
         self.api_key = api_key
         self.model = model
         self.dimensions = dimensions
+
+    @property
+    def identity(self) -> str:
+        """Vectors are comparable only when this string matches (stored with every chunk)."""
+        return f"{self.name}:{self.model}:{self.dimensions}"
 
     @abstractmethod
     def embed_documents(self, texts: list[str]) -> list[list[float]]:

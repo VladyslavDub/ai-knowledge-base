@@ -2,6 +2,7 @@ import uuid
 
 from django.conf import settings
 from django.db import models
+from pgvector.django import HnswIndex, VectorField
 
 from workspaces.models import Workspace
 
@@ -63,3 +64,35 @@ class DocumentPage(models.Model):
 
     def __str__(self):
         return f"{self.document} p.{self.page_number}"
+
+
+class DocumentChunk(models.Model):
+    """A searchable fragment of one page with its embedding."""
+
+    document = models.ForeignKey(Document, on_delete=models.CASCADE, related_name="chunks")
+    # Denormalized so the vector search filters by workspace without a join.
+    workspace = models.ForeignKey(Workspace, on_delete=models.CASCADE, related_name="chunks")
+    page_number = models.PositiveIntegerField()
+    chunk_index = models.PositiveIntegerField(help_text="Order of the chunk within the document.")
+    text = models.TextField()
+    embedding = VectorField(dimensions=settings.EMBEDDING_DIMENSIONS)
+    # "provider:model:dimensions" - search ignores chunks made by another embedding setup.
+    embedding_model = models.CharField(max_length=120)
+
+    class Meta:
+        ordering = ("document", "chunk_index")
+        constraints = [
+            models.UniqueConstraint(fields=("document", "chunk_index"), name="unique_document_chunk"),
+        ]
+        indexes = [
+            HnswIndex(
+                name="chunk_embedding_hnsw",
+                fields=["embedding"],
+                m=16,
+                ef_construction=64,
+                opclasses=["vector_cosine_ops"],
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.document} p.{self.page_number} #{self.chunk_index}"

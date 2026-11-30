@@ -1,5 +1,6 @@
 from django.urls import path
 
+from .search_views import SearchView
 from .views import DocumentViewSet
 
 list_view = DocumentViewSet.as_view({"get": "list", "post": "create"})
@@ -14,4 +15,5 @@ urlpatterns = [
         reprocess_view,
         name="document-reprocess",
     ),
+    path("workspaces/<int:workspace_pk>/search/", SearchView.as_view(), name="workspace-search"),
 ]

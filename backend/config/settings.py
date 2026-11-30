@@ -38,6 +38,7 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    "django.contrib.postgres",
     "rest_framework",
     "rest_framework.authtoken",
     "corsheaders",
@@ -134,6 +135,7 @@ REST_FRAMEWORK = {
         "user": "300/minute",
         "auth": "10/minute",
         "upload": "30/minute",
+        "search": "60/minute",
     },
 }
 
@@ -171,6 +173,15 @@ MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024
 MAX_PDF_PAGES = int(os.environ.get("MAX_PDF_PAGES", "500"))
 
 
+# ---------- Chunking and search ----------
+# Chunks never cross page boundaries, so every citation points to one exact page.
+
+CHUNK_SIZE = int(os.environ.get("CHUNK_SIZE", "1000"))
+CHUNK_OVERLAP = int(os.environ.get("CHUNK_OVERLAP", "150"))
+SEARCH_TOP_K = int(os.environ.get("SEARCH_TOP_K", "5"))
+SEARCH_MAX_TOP_K = 20
+
+
 # ---------- AI providers ----------
 # The provider is picked by name; switching needs only env changes, no code changes.
 # Changing EMBEDDING_PROVIDER / EMBEDDING_MODEL / EMBEDDING_DIMENSIONS requires re-indexing all documents.
@@ -181,7 +192,12 @@ LLM_MODEL = os.environ.get("LLM_MODEL", "gemini-2.5-flash")
 
 EMBEDDING_PROVIDER = os.environ.get("EMBEDDING_PROVIDER", "gemini").strip().lower()
 EMBEDDING_MODEL = os.environ.get("EMBEDDING_MODEL", "gemini-embedding-001")
+# The vector column size is fixed by a migration: changing it needs a new migration and a reindex.
 EMBEDDING_DIMENSIONS = int(os.environ.get("EMBEDDING_DIMENSIONS", "768"))
+# Texts per embeddings API call, timeout per call and retries on rate limits / server errors.
+EMBEDDING_BATCH_SIZE = int(os.environ.get("EMBEDDING_BATCH_SIZE", "50"))
+AI_REQUEST_TIMEOUT = int(os.environ.get("AI_REQUEST_TIMEOUT", "30"))
+AI_MAX_RETRIES = int(os.environ.get("AI_MAX_RETRIES", "4"))
 
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "")

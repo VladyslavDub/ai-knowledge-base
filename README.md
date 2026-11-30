@@ -31,10 +31,10 @@ citations to the document and page. If the documents don't contain the answer, i
 |---|---|:---:|
 | 🔐 | Registration, token login, current user | ✅ |
 | 🏢 | Workspaces with owner and members; strict data isolation | ✅ |
-| 🔌 | Provider-agnostic AI layer (Gemini / OpenAI / Claude), chosen by env | ✅ interfaces |
+| 🔌 | Provider-agnostic AI layer (Gemini / OpenAI / Claude), chosen by env | ✅ |
 | 📄 | PDF / TXT upload with content-based validation, page-by-page text extraction | ✅ |
 | ⚙️ | Background processing with live status: `pending → processing → ready / failed` | ✅ |
-| 🧩 | Chunking, embeddings, vector search in pgvector | 🛠 stage 3 |
+| 🧩 | Page-aware chunking, Gemini embeddings, semantic search in pgvector (HNSW) | ✅ |
 | 💬 | Chat with history, answers with source citations, honest "not found" | 🛠 stage 4 |
 | 🖥 | React + TypeScript interface | 🛠 stage 5 |
 
@@ -63,6 +63,21 @@ flowchart LR
 and the matching API key in `.env`. The free demo uses the Google Gemini free tier.
 Changing the embedding provider, model or dimensions requires re-indexing documents.
 
+### How a document becomes searchable
+
+| Step | What happens |
+|---|---|
+| 1. Upload | The file is validated by content and stored privately; the request returns immediately |
+| 2. Extract | The worker reads the text page by page (`pypdf`) |
+| 3. Chunk | Each page is split into ~1000-character chunks with 150 characters of overlap, on sentence boundaries. A chunk never spans two pages, so every citation points to one exact page |
+| 4. Embed | Chunks are embedded in batches (`gemini-embedding-001`, 768 dims, normalized); rate limits are retried with backoff |
+| 5. Store | Vectors go to PostgreSQL (`pgvector`, HNSW cosine index) together with the page number |
+| 6. Search | The question is embedded and the nearest chunks are returned, filtered to the user's workspace |
+
+Every chunk stores which embedding setup produced it (`provider:model:dimensions`), so vectors
+from different models are never mixed. After switching provider, run
+`docker compose run --rm web python manage.py reindex`.
+
 ## 🧰 Tech stack
 
 | Layer | Technology | Why |
@@ -71,6 +86,7 @@ Changing the embedding provider, model or dimensions requires re-indexing docume
 | Database | PostgreSQL 17 + pgvector | Relational data and vector search in one database |
 | Background jobs | Celery + Redis | Large files never block the upload request |
 | Text extraction | pypdf | Pure Python, keeps page numbers for citations |
+| Vector search | pgvector HNSW (cosine) + iterative scan | Fast nearest-neighbour search that still respects the workspace filter |
 | AI | Provider adapters (Gemini by default) | No vendor lock-in; free tier for the demo |
 | Auth | DRF Token + session (browsable API) | Simple and safe for a SPA |
 | Infra | Docker Compose, Gunicorn, WhiteNoise | One command to run locally |
@@ -80,7 +96,7 @@ Changing the embedding provider, model or dimensions requires re-indexing docume
 **Requirements:** Docker Desktop.
 
 ```bash
-cp .env.example .env            # optional for now; add GEMINI_API_KEY later (stage 3+)
+cp .env.example .env            # put your free Gemini key into GEMINI_API_KEY (aistudio.google.com)
 docker compose up --build       # db, redis, web, worker; migrations (incl. pgvector) run automatically
 ```
 
@@ -100,6 +116,7 @@ The API is at **http://localhost:8000/api/**. Create an admin with
 | `GET · POST` | `/api/workspaces/{id}/documents/` | List documents · upload a PDF/TXT (`multipart`, field `file`) |
 | `GET · PATCH · DELETE` | `/api/workspaces/{id}/documents/{doc}/` | Status and details · rename · delete (uploader or owner) |
 | `POST` | `/api/workspaces/{id}/documents/{doc}/reprocess/` | Run processing again (e.g. after a failure) |
+| `POST` | `/api/workspaces/{id}/search/` | Semantic search: `{"query": "...", "top_k": 5}` → chunks with document, page and score |
 
 Send the token as `Authorization: Token <key>`. Workspaces you are not a member of, and their documents, return `404`.
 
@@ -113,13 +130,16 @@ marked `failed` with a clear reason.
 docker compose run --rm web pytest -q
 ```
 
-**52 tests**, run against real PostgreSQL + pgvector:
+**82 tests**, run against real PostgreSQL + pgvector, with no calls to paid or external APIs:
 
 - **Auth:** registration, login, token logout, password rules
 - **Isolation:** a user can't see, edit or delete another workspace or its documents, even by guessing ids
 - **Roles:** owner vs member rights for workspaces and documents
 - **Uploads:** fake PDFs, wrong types, non-UTF-8 text, empty and oversized files are rejected
 - **Processing:** real PDFs are split into pages; damaged, image-only and oversized PDFs fail with a reason
+- **Chunking:** size limits, overlap, no chunk crosses a page, nothing is lost
+- **Gemini adapter** (mocked HTTP): request format, batching, retries on 429/5xx, keys never in errors
+- **Search:** most relevant chunk first with its page; never returns another workspace's chunks; skips unfinished documents and other embedding models
 - **AI layer:** provider selection from settings, no API keys in reprs
 
 ## 🔒 Security
@@ -134,7 +154,7 @@ docker compose run --rm web pytest -q
 
 - [x] **Stage 1:** foundation: Docker, PostgreSQL + pgvector, auth, workspaces, AI provider interfaces
 - [x] **Stage 2:** document upload (PDF/TXT), file validation, text extraction, background jobs
-- [ ] **Stage 3:** chunking with page metadata, embeddings, vector search
+- [x] **Stage 3:** chunking with page metadata, embeddings, vector search
 - [ ] **Stage 4:** chat with history, cited answers, "not enough information" fallback, feedback
 - [ ] **Stage 5:** React + TypeScript frontend
 - [ ] **Stage 6:** demo data, more tests, deployment, screenshots

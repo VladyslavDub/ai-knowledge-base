@@ -1,6 +1,10 @@
+import hashlib
+import re
+
 import pytest
 from rest_framework.test import APIClient
 
+from ai.providers.base import EmbeddingProvider, normalize
 from users.models import User
 from workspaces.models import Membership, Workspace
 
@@ -15,6 +19,40 @@ def _test_settings(settings, tmp_path):
     settings.GEMINI_API_KEY = ""
     settings.OPENAI_API_KEY = ""
     settings.ANTHROPIC_API_KEY = ""
+
+
+class FakeEmbeddingProvider(EmbeddingProvider):
+    """Offline embeddings: a hashed bag of words, so texts sharing words are close."""
+
+    name = "fake"
+
+    def __init__(self, dimensions=768):
+        super().__init__(api_key="unused", model="bag-of-words", dimensions=dimensions)
+        self.calls = []
+
+    def _vector(self, text):
+        vector = [0.0] * self.dimensions
+        for word in re.findall(r"[a-z]+", text.lower()):
+            if len(word) > 2:
+                slot = int(hashlib.md5(word.encode()).hexdigest(), 16) % self.dimensions
+                vector[slot] += 1.0
+        return normalize(vector) if any(vector) else [1.0] + [0.0] * (self.dimensions - 1)
+
+    def embed_documents(self, texts):
+        self.calls.append(("documents", list(texts)))
+        return [self._vector(text) for text in texts]
+
+    def embed_query(self, text):
+        self.calls.append(("query", text))
+        return self._vector(text)
+
+
+@pytest.fixture(autouse=True)
+def fake_embedder(monkeypatch):
+    """Tests never call a real AI API: indexing and search use the offline fake."""
+    embedder = FakeEmbeddingProvider()
+    monkeypatch.setattr("documents.vectors.get_embedding_provider", lambda: embedder)
+    return embedder
 
 
 @pytest.fixture(autouse=True)
