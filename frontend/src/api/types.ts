@@ -44,6 +44,8 @@ export interface KbDocument {
   error: string;
   page_count: number | null;
   chunk_count: number;
+  /** Pending or processing and not stale (a stale run can be started again). */
+  is_busy: boolean;
   uploaded_by: string | null;
   created_at: string;
   processed_at: string | null;

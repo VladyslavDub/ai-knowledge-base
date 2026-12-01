@@ -1,0 +1,30 @@
+# Render Blueprint: one free web service (Docker). The database is Neon (PostgreSQL + pgvector),
+# so DATABASE_URL is entered by hand. No Celery worker or Redis on the free plan: documents are
+# processed in a background thread of the web process (DOCUMENT_PROCESSING=thread).
+# Setup steps: see "Deploy" in README.md.
+services:
+  - type: web
+    name: knowledge-hub
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health/
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL # Neon connection string, with ?sslmode=require
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DEBUG
+        value: "False"
+      - key: DOCUMENT_PROCESSING
+        value: thread
+      - key: SEED_DEMO
+        value: "true"
+      - key: DEMO_PASSWORD
+        value: knowledge-hub-demo
+      # 512 MB of RAM: one Gunicorn worker (4 threads, 120 s timeout by default in the Dockerfile).
+      - key: WEB_CONCURRENCY
+        value: "1"

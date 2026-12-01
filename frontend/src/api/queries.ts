@@ -22,7 +22,7 @@ export const useDocuments = (ws: number) =>
     queryKey: keys.documents(ws),
     queryFn: () => documents.list(ws),
     refetchInterval: (query) =>
-      query.state.data?.some((d) => d.status === "pending" || d.status === "processing") ? DOCUMENT_POLL_MS : false,
+      query.state.data?.some((d) => d.is_busy) ? DOCUMENT_POLL_MS : false,
   });
 
 export const useConversations = (ws: number) =>

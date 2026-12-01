@@ -27,7 +27,7 @@ describe("documents panel", () => {
   it("uploads a file and polls until it is ready", async () => {
     // After the upload, each status check moves the document one step: processing, then ready.
     let checksAfterUpload: number | null = null;
-    const uploaded = doc({ id: 5, title: "Policy.txt", file_type: "txt", status: "pending", page_count: null });
+    const uploaded = doc({ id: 5, title: "Policy.txt", file_type: "txt", status: "pending", is_busy: true, page_count: null });
     const routes = workspaceRoutes({ documents: [] }).filter((r) => !r.path.test("/api/workspaces/2/documents/"));
     const calls = mockApi([
       ...routes,
@@ -37,7 +37,8 @@ describe("documents panel", () => {
         handler: () => {
           if (checksAfterUpload === null) return { json: page([]) };
           checksAfterUpload += 1;
-          return { json: page([{ ...uploaded, status: checksAfterUpload === 1 ? "processing" : "ready" }]) };
+          const processing = checksAfterUpload === 1;
+          return { json: page([{ ...uploaded, status: processing ? "processing" : "ready", is_busy: processing }]) };
         },
       },
       {

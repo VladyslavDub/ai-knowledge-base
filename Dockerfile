@@ -30,4 +30,6 @@ USER app
 
 EXPOSE 8000
 ENTRYPOINT ["sh", "./docker-entrypoint.sh"]
-CMD ["sh", "-c", "gunicorn config.wsgi:application --bind 0.0.0.0:${PORT:-8000} --workers ${WEB_CONCURRENCY:-2} --access-logfile -"]
+# The timeout covers an AI call with retries on rate limits (AI_REQUEST_TIMEOUT x AI_MAX_RETRIES with
+# backoff); with Gunicorn's 30 s default the worker was killed and the user got a 500 instead of a 503.
+CMD ["sh", "-c", "gunicorn config.wsgi:application --bind 0.0.0.0:${PORT:-8000} --workers ${WEB_CONCURRENCY:-2} --threads ${GUNICORN_THREADS:-4} --timeout ${GUNICORN_TIMEOUT:-120} --access-logfile -"]

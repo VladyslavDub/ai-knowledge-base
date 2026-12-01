@@ -27,16 +27,23 @@ MAX_BACKOFF_SECONDS = 60
 class GeminiClient:
     """Minimal REST client: POST JSON with the key in a header (never in the URL), retry politely."""
 
-    def __init__(self, api_key, timeout=None, max_retries=None, sleep=time.sleep):
+    def __init__(
+        self, api_key, timeout=None, max_retries=None, sleep=time.sleep, clock=time.monotonic, retry_budget=None
+    ):
         self._api_key = api_key
         self.timeout = timeout or settings.AI_REQUEST_TIMEOUT
         self.max_retries = settings.AI_MAX_RETRIES if max_retries is None else max_retries
+        # Retries stop once waiting longer would exceed this many seconds in total: a user waiting
+        # for an answer gets a clear "try again later" instead of a request that hangs for minutes.
+        self.retry_budget = settings.AI_RETRY_BUDGET_SECONDS if retry_budget is None else retry_budget
         self._sleep = sleep
+        self._clock = clock
 
     def post(self, path, body):
         url = f"{API_BASE}/{path}"
         headers = {"x-goog-api-key": self._api_key, "Content-Type": "application/json"}
         last_status = None
+        started = self._clock()
         for attempt in range(self.max_retries + 1):
             try:
                 response = requests.post(url, json=body, headers=headers, timeout=self.timeout)
@@ -51,7 +58,11 @@ class GeminiClient:
                     raise ProviderError(f"Gemini API error {last_status}: {_error_message(response)}")
                 logger.warning("Gemini request failed (attempt %s): HTTP %s", attempt + 1, last_status)
             if attempt < self.max_retries:
-                self._sleep(_backoff(attempt, response if last_status else None))
+                delay = _backoff(attempt, response if last_status else None)
+                if self._clock() - started + delay > self.retry_budget:
+                    logger.warning("Gemini retries stopped: the %ss retry budget is used up", self.retry_budget)
+                    break
+                self._sleep(delay)
 
         if last_status == 429:
             raise RateLimitError("Gemini rate limit or free-tier quota reached. Try again later.")

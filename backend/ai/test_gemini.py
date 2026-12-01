@@ -107,6 +107,25 @@ def test_rate_limit_is_retried_with_backoff(http):
     assert sleeps == [7, 4]
 
 
+def test_retries_stop_when_the_time_budget_is_used_up(http):
+    now = [0.0]
+    sleeps = []
+
+    def sleep(seconds):
+        sleeps.append(seconds)
+        now[0] += seconds
+
+    http["responses"].extend(FakeResponse(429, headers={"Retry-After": "30"}) for _ in range(5))
+    client = GeminiClient(KEY, timeout=5, max_retries=4, sleep=sleep, clock=lambda: now[0], retry_budget=45)
+
+    with pytest.raises(RateLimitError):
+        client.post("models/x:generateContent", {})
+
+    # One 30 s wait fits into 45 s; a second one would not, so the error comes after two attempts.
+    assert sleeps == [30]
+    assert len(http["calls"]) == 2
+
+
 def test_persistent_rate_limit_raises_friendly_error(http):
     http["responses"].extend(FakeResponse(429) for _ in range(3))
 

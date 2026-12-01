@@ -9,6 +9,7 @@ class DocumentSerializer(serializers.ModelSerializer):
     file = serializers.FileField(write_only=True)
     title = serializers.CharField(max_length=255, required=False, allow_blank=True)
     chunk_count = serializers.SerializerMethodField()
+    is_busy = serializers.BooleanField(read_only=True)
 
     class Meta:
         model = Document
@@ -22,6 +23,7 @@ class DocumentSerializer(serializers.ModelSerializer):
             "error",
             "page_count",
             "chunk_count",
+            "is_busy",
             "uploaded_by",
             "created_at",
             "processed_at",

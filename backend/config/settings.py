@@ -30,6 +30,11 @@ if not SECRET_KEY:
 
 ALLOWED_HOSTS = env_list("ALLOWED_HOSTS", "localhost,127.0.0.1,testserver")
 
+# Render sets this to the service's public host name (e.g. knowledge-hub.onrender.com).
+RENDER_EXTERNAL_HOSTNAME = os.environ.get("RENDER_EXTERNAL_HOSTNAME", "")
+if RENDER_EXTERNAL_HOSTNAME:
+    ALLOWED_HOSTS.append(RENDER_EXTERNAL_HOSTNAME)
+
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -147,6 +152,8 @@ REST_FRAMEWORK = {
 }
 
 CSRF_TRUSTED_ORIGINS = env_list("CSRF_TRUSTED_ORIGINS", "http://localhost:5173,http://localhost:8000")
+if RENDER_EXTERNAL_HOSTNAME:
+    CSRF_TRUSTED_ORIGINS.append(f"https://{RENDER_EXTERNAL_HOSTNAME}")
 CORS_ALLOWED_ORIGINS = env_list("CORS_ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
 
 if not DEBUG:
@@ -170,6 +177,15 @@ CELERY_WORKER_PREFETCH_MULTIPLIER = 1
 CELERY_TASK_TIME_LIMIT = 600
 CELERY_TIMEZONE = TIME_ZONE
 CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
+
+# "celery": queue documents for the Celery worker (eager in-process when REDIS_URL is unset).
+# "thread": process in a background thread of the web process, for hosting without a worker.
+DOCUMENT_PROCESSING = os.environ.get("DOCUMENT_PROCESSING", "celery").strip().lower()
+if DOCUMENT_PROCESSING not in {"celery", "thread"}:
+    raise RuntimeError("DOCUMENT_PROCESSING must be 'celery' or 'thread'")
+# A document stuck in pending/processing longer than this (e.g. the server restarted mid-run)
+# can be processed again from the UI.
+DOCUMENT_STALE_AFTER_SECONDS = int(os.environ.get("DOCUMENT_STALE_AFTER_SECONDS", str(CELERY_TASK_TIME_LIMIT + 60)))
 
 
 # ---------- Document uploads ----------
@@ -218,6 +234,8 @@ EMBEDDING_DIMENSIONS = int(os.environ.get("EMBEDDING_DIMENSIONS", "768"))
 EMBEDDING_BATCH_SIZE = int(os.environ.get("EMBEDDING_BATCH_SIZE", "50"))
 AI_REQUEST_TIMEOUT = int(os.environ.get("AI_REQUEST_TIMEOUT", "30"))
 AI_MAX_RETRIES = int(os.environ.get("AI_MAX_RETRIES", "4"))
+# Total seconds a request may spend waiting between retries (keep below the Gunicorn timeout).
+AI_RETRY_BUDGET_SECONDS = int(os.environ.get("AI_RETRY_BUDGET_SECONDS", "45"))
 
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "")

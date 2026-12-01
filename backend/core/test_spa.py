@@ -34,3 +34,10 @@ def test_missing_build_explains_what_to_do(client, settings, tmp_path):
 
 def test_only_safe_methods(client, built_frontend):
     assert client.post("/login").status_code == 405
+
+
+@pytest.mark.django_db
+def test_health_check_needs_no_login(client):
+    response = client.get("/api/health/")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}

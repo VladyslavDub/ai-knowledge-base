@@ -78,6 +78,7 @@ export function doc(overrides: Partial<KbDocument> = {}): KbDocument {
     error: "",
     page_count: 3,
     chunk_count: 4,
+    is_busy: false,
     uploaded_by: user.email,
     created_at: "2026-12-01T10:00:00Z",
     processed_at: "2026-12-01T10:00:05Z",

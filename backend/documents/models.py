@@ -1,7 +1,9 @@
 import uuid
+from datetime import timedelta
 
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 from pgvector.django import HnswIndex, VectorField
 
 from workspaces.models import Workspace
@@ -46,7 +48,11 @@ class Document(models.Model):
 
     @property
     def is_busy(self):
-        return self.status in (self.Status.PENDING, self.Status.PROCESSING)
+        """Pending or processing, unless that state is stale: a run killed by a restart can be retried."""
+        if self.status not in (self.Status.PENDING, self.Status.PROCESSING):
+            return False
+        stale_after = timedelta(seconds=settings.DOCUMENT_STALE_AFTER_SECONDS)
+        return self.updated_at is None or timezone.now() - self.updated_at < stale_after
 
 
 class DocumentPage(models.Model):

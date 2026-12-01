@@ -230,7 +230,7 @@ function DocumentRow({
   onReprocess: () => void;
   onDelete: () => void;
 }) {
-  const busy = doc.status === "pending" || doc.status === "processing";
+  const busy = doc.is_busy;
   const meta = [
     doc.file_type.toUpperCase(),
     doc.file_type === "pdf" && doc.page_count ? `${doc.page_count} ${doc.page_count === 1 ? "page" : "pages"}` : null,

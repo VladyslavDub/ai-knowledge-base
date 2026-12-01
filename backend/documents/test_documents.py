@@ -1,8 +1,11 @@
+from datetime import timedelta
+
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 
 from conftest import build_pdf
 from documents.models import Document
+from documents.tasks import process_document
 
 pytestmark = pytest.mark.django_db
 
@@ -258,3 +261,102 @@ def test_uploader_and_owner_can_delete_and_file_is_removed(
 
     assert not Document.objects.exists()
     assert not storage.exists(own_name)
+
+
+# ---------- Processing modes and stale runs ----------
+
+
+def test_thread_mode_processes_in_a_background_thread(
+    alice, make_workspace, client_for, settings, monkeypatch, django_capture_on_commit_callbacks
+):
+    settings.DOCUMENT_PROCESSING = "thread"
+    started = []
+
+    class InlineThread:
+        """Runs the target when started, so the test can check the outcome without real threads."""
+
+        def __init__(self, target, args, daemon, name):
+            started.append({"daemon": daemon, "name": name})
+            self.target, self.args = target, args
+
+        def start(self):
+            self.target(*self.args)
+
+    monkeypatch.setattr("documents.tasks.threading.Thread", InlineThread)
+    monkeypatch.setattr("documents.tasks.connection.close", lambda: None)  # keep the test's connection
+    workspace = make_workspace(alice)
+
+    with django_capture_on_commit_callbacks(execute=True):
+        response = client_for(alice).post(url(workspace), {"file": txt_file()}, format="multipart")
+
+    assert response.status_code == 201
+    assert response.data["status"] == "pending"  # the request doesn't wait for processing
+    assert started == [{"daemon": True, "name": f"document-{response.data['id']}"}]
+    assert Document.objects.get(pk=response.data["id"]).status == Document.Status.READY
+
+
+def test_unknown_processing_mode_is_rejected(monkeypatch):
+    import importlib
+
+    import config.settings as project_settings
+
+    monkeypatch.setenv("DOCUMENT_PROCESSING", "cron")
+    with pytest.raises(RuntimeError, match="DOCUMENT_PROCESSING"):
+        importlib.reload(project_settings)
+    monkeypatch.delenv("DOCUMENT_PROCESSING")
+    importlib.reload(project_settings)
+
+
+def test_a_stale_run_can_be_processed_again(alice, make_workspace, client_for, settings, django_capture_on_commit_callbacks):
+    settings.DOCUMENT_STALE_AFTER_SECONDS = 60
+    workspace = make_workspace(alice)
+    document = Document.objects.create(
+        workspace=workspace, title="a.txt", file_type="txt", size_bytes=4, uploaded_by=alice,
+        status=Document.Status.PROCESSING,
+    )
+    document.file.save("a.txt", SimpleUploadedFile("a.txt", b"Text"), save=True)
+    # As if the server restarted ten minutes ago in the middle of processing.
+    Document.objects.filter(pk=document.pk).update(updated_at=document.updated_at - timedelta(minutes=10))
+
+    listed = client_for(alice).get(url(workspace)).data["results"][0]
+    assert listed["status"] == "processing" and listed["is_busy"] is False
+
+    with django_capture_on_commit_callbacks(execute=True):
+        response = client_for(alice).post(url(workspace, document, "reprocess/"))
+
+    assert response.status_code == 202
+    document.refresh_from_db()
+    assert document.status == Document.Status.READY
+
+
+def test_reprocess_uses_saved_text_when_the_file_is_gone(
+    alice, make_workspace, upload, client_for, django_capture_on_commit_callbacks
+):
+    workspace = make_workspace(alice)
+    document = Document.objects.get(pk=upload(alice, workspace, pdf_file()).data["id"])
+    document.file.delete(save=False)  # as after a restart on a temporary disk
+
+    with django_capture_on_commit_callbacks(execute=True):
+        assert client_for(alice).post(url(workspace, document, "reprocess/")).status_code == 202
+
+    document.refresh_from_db()
+    assert document.status == Document.Status.READY
+    assert list(document.pages.values_list("page_number", "text")) == [
+        (1, "Returns are accepted within 30 days."),
+        (2, "Refunds take 5 days."),
+    ]
+    assert document.chunks.count() == 2
+
+
+def test_missing_file_without_saved_text_fails_with_a_clear_reason(alice, make_workspace, client_for, upload):
+    workspace = make_workspace(alice)
+    document = Document.objects.create(
+        workspace=workspace, title="gone.txt", file="workspaces/x/gone.txt", file_type="txt", size_bytes=4,
+        uploaded_by=alice,
+    )
+
+    process_document(document.pk)
+
+    document.refresh_from_db()
+    assert document.status == Document.Status.FAILED
+    assert document.error == "The original file is no longer stored. Upload it again."

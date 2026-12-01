@@ -1,6 +1,18 @@
 from django.conf import settings
-from django.http import HttpResponse
+from django.db import connection
+from django.http import HttpResponse, JsonResponse
 from django.views.decorators.http import require_safe
+
+
+@require_safe
+def health(request):
+    """Liveness check for the hosting platform: the app runs and the database answers."""
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT 1")
+    except Exception:  # noqa: BLE001 (any database failure means "not healthy")
+        return JsonResponse({"status": "error", "database": "unavailable"}, status=503)
+    return JsonResponse({"status": "ok"})
 
 
 @require_safe

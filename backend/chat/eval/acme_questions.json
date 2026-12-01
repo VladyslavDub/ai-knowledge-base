@@ -6,6 +6,8 @@
   {"question": "How long is the warranty on electronics?", "sources": [["Acme-Handbook.pdf", 3]]},
   {"question": "My phone fell into water, will the warranty cover it?", "sources": [["Acme-Handbook.pdf", 3]]},
   {"question": "Скільки днів є, щоб повернути товар?", "sources": [["Acme-Handbook.pdf", 1], ["Returns-policy.txt", 1]]},
+  {"question": "Who has to approve a refund over 500 dollars?", "sources": [["Support-playbook.pdf", 2]]},
+  {"question": "How quickly should we reply to an urgent ticket?", "sources": [["Support-playbook.pdf", 1]]},
   {"question": "What is the capital of France?", "not_found": true},
   {"question": "Do you sell gift cards?", "not_found": true},
   {"question": "What are your store opening hours?", "not_found": true},
