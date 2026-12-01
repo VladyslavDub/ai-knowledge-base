@@ -33,7 +33,7 @@ citations to the document and page. If the documents don't contain the answer, i
 
 | | |
 |---|---|
-| **Live demo** | _link after the first deploy_ (free hosting: the first request after a pause takes about a minute) |
+| **Live demo** | **[knowledge-hub-rj34.onrender.com](https://knowledge-hub-rj34.onrender.com)** (free hosting: the first request after a pause takes about a minute) |
 | **Email** | `demo@example.com` |
 | **Password** | `knowledge-hub-demo` |
 
