@@ -1,6 +1,12 @@
-# Backend image: Django + DRF served by Gunicorn, static files by WhiteNoise.
-# The React frontend build stage is added in stage 5.
+# Stage 1: build the React frontend.
+FROM node:22-slim AS frontend
+WORKDIR /frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend/ ./
+RUN npm run build
 
+# Stage 2: Django + DRF served by Gunicorn; static files (including the React build) by WhiteNoise.
 FROM python:3.13-slim
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -12,6 +18,8 @@ COPY backend/requirements.txt ./
 RUN pip install -r requirements.txt
 
 COPY backend/ ./
+# Matches the default FRONTEND_DIST (BASE_DIR.parent / "frontend" / "dist").
+COPY --from=frontend /frontend/dist /frontend/dist
 
 # Static files are collected at build time; these values are used only for this step.
 RUN SECRET_KEY=build-only-key DEBUG=False python manage.py collectstatic --noinput

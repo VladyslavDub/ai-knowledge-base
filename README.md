@@ -9,6 +9,8 @@
 ![DRF](https://img.shields.io/badge/DRF-3.18-A30000?logo=django&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17%20%2B%20pgvector-4169E1?logo=postgresql&logoColor=white)
 ![Celery](https://img.shields.io/badge/Celery-5.7%20%2B%20Redis-37814A?logo=celery&logoColor=white)
+![React](https://img.shields.io/badge/React-19%20%2B%20TypeScript-61DAFB?logo=react&logoColor=black)
+![Vite](https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-compose-2496ED?logo=docker&logoColor=white)
 ![Status](https://img.shields.io/badge/status-in%20development-F59E0B)
 
@@ -39,7 +41,28 @@ citations to the document and page. If the documents don't contain the answer, i
 | 🙅 | Honest "not enough information" instead of made-up answers | ✅ |
 | 👍 | Answer feedback (helpful / not helpful + comment) | ✅ |
 | 🧪 | Quality evaluation on a set of known questions (`manage.py evaluate`) | ✅ |
-| 🖥 | React + TypeScript interface | 🛠 stage 5 |
+| 🖥 | React + TypeScript interface: documents panel with live statuses, chat with clickable sources | ✅ |
+
+## 🖼 Screenshots
+
+> Screenshots will be added in stage 6.
+
+| Sign in | Workspace: documents and chat | Source of a citation |
+|---|---|---|
+| _coming soon_ | _coming soon_ | _coming soon_ |
+
+## 🖥 The interface
+
+- **Workspaces:** a list of your workspaces, a switcher in the header and a dialog to create a new one.
+- **Documents panel:** drag-and-drop upload of PDF/TXT (checked in the browser before upload and again on
+  the server), statuses that refresh on their own while a file is processed (`Queued → Processing → Ready / Failed`),
+  the reason a file failed, "Process again" and delete with confirmation.
+- **Chat:** conversation history, answers with highlighted citation markers. A click on a marker opens the exact
+  fragment, with the document title and page. When the documents don't cover a question, the answer is shown as
+  "Not found in your documents", without sources.
+- **Feedback:** 👍 / 👎 on every answer, with an optional comment.
+- **Errors:** if the AI provider is down or rate-limited (`503`), the chat says so and keeps the question for a retry.
+  Every screen has loading, empty and error states; the layout works from phone to wide desktop.
 
 ## 🏗 Architecture
 
@@ -121,7 +144,9 @@ questions were declined. "Who is the CEO of Acme?" matched the handbook by the w
 | Vector search | pgvector HNSW (cosine) + iterative scan | Fast nearest-neighbour search that still respects the workspace filter |
 | AI | Provider adapters: `gemini-3.5-flash` + `gemini-embedding-001` by default | No vendor lock-in; free tier for the demo |
 | Auth | DRF Token + session (browsable API) | Simple and safe for a SPA |
-| Infra | Docker Compose, Gunicorn, WhiteNoise | One command to run locally |
+| Frontend | React 19, TypeScript, Vite, React Router, TanStack Query | Typed API layer, cached requests, automatic status polling |
+| Frontend tests | Vitest + Testing Library | Tests the user's flows against a mocked API |
+| Infra | Docker Compose (multi-stage build), Gunicorn, WhiteNoise | One command builds the React app and serves it from Django |
 
 ## 🚀 Run locally
 
@@ -129,11 +154,26 @@ questions were declined. "Who is the CEO of Acme?" matched the handbook by the w
 
 ```bash
 cp .env.example .env            # put your free Gemini key into GEMINI_API_KEY (aistudio.google.com)
-docker compose up --build       # db, redis, web, worker; migrations (incl. pgvector) run automatically
+docker compose up --build       # builds the React app, starts db, redis, web, worker; migrations run automatically
 ```
 
+Open **http://localhost:8000**, create an account, make a workspace, upload a PDF or TXT and ask a question.
 The API is at **http://localhost:8000/api/**. Create an admin with
 `docker compose run --rm web python manage.py createsuperuser`.
+
+### Frontend development
+
+With the Docker stack running, start Vite with hot reload (requires Node.js 22+):
+
+```bash
+cd frontend
+npm install
+npm run dev                     # http://localhost:5173, /api is proxied to http://localhost:8000
+```
+
+In production mode Django serves the built app: `npm run build` writes `frontend/dist`, `collectstatic`
+picks up its hashed assets for WhiteNoise, and every non-API URL returns `index.html`, so React Router
+handles links like `/w/2/c/5` on reload.
 
 ### API
 
@@ -163,10 +203,11 @@ marked `failed` with a clear reason.
 ## 🧪 Tests
 
 ```bash
-docker compose run --rm web pytest -q
+docker compose run --rm web pytest -q        # backend
+cd frontend && npm test                      # frontend
 ```
 
-**108 tests**, run against real PostgreSQL + pgvector, with no calls to paid or external APIs:
+**115 backend tests**, run against real PostgreSQL + pgvector, with no calls to paid or external APIs:
 
 - **Auth:** registration, login, token logout, password rules
 - **Isolation:** a user can't see, edit or delete another workspace or its documents, even by guessing ids
@@ -179,6 +220,13 @@ docker compose run --rm web pytest -q
 - **Chat:** answers cite the right page; weak context and `NOT_FOUND` give an honest decline without inventing sources; follow-ups use the previous question; chats are private even inside a shared workspace
 - **Prompt injection:** instructions inside a document can't close the source tag or reach the system rules
 - **AI layer:** provider selection from settings, Gemini chat and embeddings adapters, no API keys in reprs or errors
+- **App serving:** every app route returns the React `index.html`, while `/api/` URLs are never swallowed by it
+
+**16 frontend tests** (Vitest + Testing Library, mocked API):
+
+- **Auth:** form validation, login stores the token and sends it on later requests, server errors on the right field, an expired token logs out
+- **Documents:** statuses and failure reasons, upload followed by automatic status refresh until `Ready`, unsupported files rejected before upload, server rejections shown, delete with confirmation
+- **Chat:** cited answer whose marker opens the exact fragment and page, invented citation numbers never become links, "not found" state, `503` shows "AI temporarily unavailable" and keeps the question, feedback with a comment
 
 Check answer quality on real documents (uses the AI quota; `--search-only` checks retrieval for free):
 
@@ -200,7 +248,7 @@ docker compose exec web python manage.py evaluate --workspace <id> --delay 4
 - [x] **Stage 2:** document upload (PDF/TXT), file validation, text extraction, background jobs
 - [x] **Stage 3:** chunking with page metadata, embeddings, vector search
 - [x] **Stage 4:** chat with history, cited answers, "not enough information" fallback, feedback
-- [ ] **Stage 5:** React + TypeScript frontend
+- [x] **Stage 5:** React + TypeScript frontend
 - [ ] **Stage 6:** demo data, more tests, deployment, screenshots
 
 ## Author

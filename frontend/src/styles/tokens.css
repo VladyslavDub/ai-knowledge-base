@@ -1,0 +1,62 @@
+/*
+ * Knowledge Hub design tokens.
+ * Pine green carries actions; the highlighter yellow is reserved for citations and source
+ * fragments, so a yellow mark always means "this comes from your documents".
+ */
+:root {
+  --paper: #f3f5f7;
+  --surface: #ffffff;
+  --surface-sunk: #f8f9fb;
+  --ink: #17202e;
+  --ink-2: #4a5568;
+  --ink-3: #7b8597;
+  --line: #e1e5eb;
+  --line-strong: #cdd3dc;
+
+  --pine: #1f5f5b;
+  --pine-hover: #174a47;
+  --pine-wash: #e5efed;
+  --pine-ring: rgb(31 95 91 / 0.28);
+
+  --marker: #f2d45c;
+  --marker-wash: #fbf1c6;
+  --marker-ink: #5b4a06;
+
+  --danger: #b42318;
+  --danger-wash: #fdecea;
+  --amber: #9a5b06;
+  --amber-wash: #fdf2dc;
+  --ok: #22744a;
+  --ok-wash: #e4f3ea;
+
+  --font-ui: "Instrument Sans Variable", "Segoe UI", system-ui, sans-serif;
+  --font-doc: "Newsreader Variable", Georgia, "Times New Roman", serif;
+
+  /* Type scale (1.2 ratio around a 15px body). */
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-md: 15px;
+  --fs-lg: 17px;
+  --fs-xl: 21px;
+  --fs-2xl: 27px;
+  --fs-3xl: 36px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+
+  /* Controls are tighter than panels; dialogs are the softest. */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+
+  --shadow-pop: 0 1px 2px rgb(23 32 46 / 0.06), 0 8px 24px rgb(23 32 46 / 0.12);
+  --shadow-dialog: 0 24px 64px rgb(23 32 46 / 0.22);
+
+  --header-h: 56px;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
